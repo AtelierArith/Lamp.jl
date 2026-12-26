@@ -1,23 +1,53 @@
 name: Build and Deploy
 on:
   push:
-    branches:
-      - master
-      - main
+    branches: [main]
+  pull_request:
+permissions:
+  contents: read
 jobs:
-  build-and-deploy:
+  build:
     runs-on: ubuntu-latest
     steps:
-    - name: Checkout
-      uses: actions/checkout@v4
-    - name: Install Julia
-      uses: julia-actions/setup-julia@v1
-      with:
-        version: 1.9
-    - run: make page
-    - run: touch page/__site/.nojekyll
-    - name: Deploy 🚀
-      uses: JamesIves/github-pages-deploy-action@releases/v4
-      with:
-        BRANCH: gh-pages
-        FOLDER: page/__site
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      # The pinned Franklin and PkgPage environments build on Julia LTS.
+      - uses: julia-actions/setup-julia@v3
+        with:
+          version: 'lts'
+      - run: make page
+      - name: Check the site and both slideshows
+        run: |
+          test -s page/__site/index.html
+          test -s page/__site/css/custom.css
+          grep -Fq '/Lamp.jl/css/custom.css' page/__site/index.html
+          test -s page/__site/slideshow/lamp/build/index.html
+          test -s page/__site/slideshow/art/build/index.html
+      - uses: actions/upload-artifact@v7
+        if: github.event_name == 'push'
+        with:
+          name: site
+          path: page/__site
+          if-no-files-found: error
+          retention-days: 1
+
+  publish:
+    needs: build
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    permissions:
+      contents: write
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v8
+        with:
+          name: site
+          path: site
+      - run: touch site/.nojekyll
+      - uses: JamesIves/github-pages-deploy-action@v4
+        with:
+          branch: gh-pages
+          folder: site
